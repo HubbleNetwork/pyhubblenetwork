@@ -189,7 +189,7 @@ def _format_payload(payload, fmt: str) -> str:
 # a mark plus a semantic color, chrome is a dim rule.
 # ---------------------------------------------------------------------------
 
-_SAT_PAYLOAD_WIDTH = 22
+_SAT_PAYLOAD_WIDTH = 26
 _BAR_CELLS = 5
 _RSSI_FLOOR = -100  # empty bar at or below this dBm
 _RSSI_CEIL = -40  # full bar at or above this dBm
