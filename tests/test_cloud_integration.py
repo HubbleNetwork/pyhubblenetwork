@@ -7,6 +7,7 @@ from hubblenetwork import Organization
 from hubblenetwork.cloud import (
     Environment,
     Credentials,
+    delete_device,
     get_env_from_credentials,
     list_devices,
     register_device,
@@ -14,9 +15,43 @@ from hubblenetwork.cloud import (
     retrieve_packets,
     retrieve_org_metadata,
 )
-from hubblenetwork.errors import ValidationError
+from hubblenetwork.errors import BackendError, ValidationError
 
 pytestmark = pytest.mark.integration
+
+# Tag on every device these tests register, so any that escape cleanup (e.g. a
+# cancelled CI run) can be found and deleted later.
+TEST_DEVICE_TAGS = {"created_by": "pyhubblenetwork-integration-tests"}
+
+
+@pytest.fixture
+def register(credentials, env):
+    """register_device() that deletes every device it created after the test.
+
+    The orgs these tests run against have a device limit, so devices left
+    behind by every run eventually make registration fail for everyone.
+    """
+    created: list[str] = []
+
+    def _register(**kwargs):
+        result = register_device(
+            credentials=credentials, env=env, tags=TEST_DEVICE_TAGS, **kwargs
+        )
+        created.extend(d["device_id"] for d in result.get("devices", []))
+        return result
+
+    yield _register
+
+    # Try every device before failing, and fail loudly: a quiet warning is how
+    # the orgs filled up in the first place.
+    leaked = []
+    for device_id in created:
+        try:
+            delete_device(credentials=credentials, env=env, device_id=device_id)
+        except BackendError as exc:
+            leaked.append(f"{device_id}: {exc}")
+    if leaked:
+        pytest.fail("could not delete test devices:\n" + "\n".join(leaked))
 
 
 class TestProdEnvironment:
@@ -53,9 +88,9 @@ class TestProdEnvironment:
         assert "devices" in result
         assert isinstance(result["devices"], list)
 
-    def test_register_and_update_device(self, credentials, env):
+    def test_register_and_update_device(self, credentials, env, register):
         # Register a new device
-        result = register_device(credentials=credentials, env=env)
+        result = register()
         assert "devices" in result
         assert len(result["devices"]) > 0
         device = result["devices"][0]
@@ -71,26 +106,20 @@ class TestProdEnvironment:
         )
         assert updated is not None
 
-    def test_register_device_with_unix_time(self, credentials, env):
-        result = register_device(
-            credentials=credentials, env=env, counter_source="UNIX_TIME"
-        )
+    def test_register_device_with_unix_time(self, credentials, env, register):
+        result = register(counter_source="UNIX_TIME")
         assert "devices" in result
         assert len(result["devices"]) > 0
         assert result["devices"][0]["device_id"]
 
-    def test_register_device_with_device_uptime(self, credentials, env):
-        result = register_device(
-            credentials=credentials, env=env, counter_source="DEVICE_UPTIME"
-        )
+    def test_register_device_with_device_uptime(self, credentials, env, register):
+        result = register(counter_source="DEVICE_UPTIME")
         assert "devices" in result
         assert len(result["devices"]) > 0
         assert result["devices"][0]["device_id"]
 
-    def test_register_device_aes_128_eax(self, credentials, env):
-        result = register_device(
-            credentials=credentials,
-            env=env,
+    def test_register_device_aes_128_eax(self, credentials, env, register):
+        result = register(
             encryption="AES-128-EAX",
             counter_source="DEVICE_UPTIME",
             period_in_seconds=1024,
@@ -147,8 +176,8 @@ class TestTestingEnvironment:
         result, _ = list_devices(credentials=credentials, env=env)
         assert "devices" in result
 
-    def test_register_and_update_device(self, credentials, env):
-        result = register_device(credentials=credentials, env=env)
+    def test_register_and_update_device(self, credentials, env, register):
+        result = register()
         assert "devices" in result
         device_id = result["devices"][0]["device_id"]
 
@@ -161,26 +190,20 @@ class TestTestingEnvironment:
         )
         assert updated is not None
 
-    def test_register_device_with_unix_time(self, credentials, env):
-        result = register_device(
-            credentials=credentials, env=env, counter_source="UNIX_TIME"
-        )
+    def test_register_device_with_unix_time(self, credentials, env, register):
+        result = register(counter_source="UNIX_TIME")
         assert "devices" in result
         assert len(result["devices"]) > 0
         assert result["devices"][0]["device_id"]
 
-    def test_register_device_with_device_uptime(self, credentials, env):
-        result = register_device(
-            credentials=credentials, env=env, counter_source="DEVICE_UPTIME"
-        )
+    def test_register_device_with_device_uptime(self, credentials, env, register):
+        result = register(counter_source="DEVICE_UPTIME")
         assert "devices" in result
         assert len(result["devices"]) > 0
         assert result["devices"][0]["device_id"]
 
-    def test_register_device_aes_128_eax(self, credentials, env):
-        result = register_device(
-            credentials=credentials,
-            env=env,
+    def test_register_device_aes_128_eax(self, credentials, env, register):
+        result = register(
             encryption="AES-128-EAX",
             counter_source="DEVICE_UPTIME",
             period_in_seconds=1024,
